@@ -1,0 +1,4 @@
+supplier,unit_price,quantity,shipping,delivery_days,payment_terms,quality_pct
+Supplier A,350,500,1500,5,Advance,95
+Supplier B,325,500,2500,20,Advance,85
+Supplier C,340,500,0,7,30 days,98

@@ -1,0 +1,8 @@
+component_id,component_name,stock,reorder_level,unit_price
+BOT-CMP-0001,Microcontroller,150,50,350
+BOT-CMP-0002,BO Motor,180,60,60
+BOT-CMP-0003,Wheel,250,80,15
+BOT-CMP-0004,Motor Driver,80,40,95
+BOT-CMP-0005,Ultrasonic Sensor,60,30,55
+BOT-CMP-0006,Chassis,120,40,120
+BOT-CMP-0007,Packaging Box,200,50,45

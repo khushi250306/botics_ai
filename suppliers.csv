@@ -1,0 +1,4 @@
+supplier_id,supplier_name,email,components_supplied
+SUP-001,Supplier A,sales@supplier-a.example,BOT-CMP-0001;BOT-CMP-0002;BOT-CMP-0004;BOT-CMP-0005
+SUP-002,Supplier B,sales@supplier-b.example,BOT-CMP-0001;BOT-CMP-0002;BOT-CMP-0003;BOT-CMP-0004
+SUP-003,Supplier C,sales@supplier-c.example,BOT-CMP-0001;BOT-CMP-0004;BOT-CMP-0005;BOT-CMP-0006
