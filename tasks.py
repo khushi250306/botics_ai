@@ -2,7 +2,7 @@
 Uses the same SQLite database as the stock ledger so other agents can raise tasks."""
 import datetime as dt
 import pandas as pd
-from . import store
+import store
 
 PRIO = {"high": 0, "medium": 1, "low": 2}
 

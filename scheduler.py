@@ -4,9 +4,9 @@
 Times: BOTICS_MORNING (default 07:30), BOTICS_EVENING (default 18:30). Output goes to data/briefings/ and the notification list."""
 import os, sys, time, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from logic import store, tasks, purchasing, ceo, notify, assistant
+import store, tasks, purchasing, ceo, notify, assistant
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "briefings")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "briefings")
 
 
 def _init():

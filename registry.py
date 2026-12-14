@@ -2,7 +2,7 @@
 The future Master Agent will be given this list and call tools only through call().
 Permissions: read (safe), auto (low-risk change), approval (needs a human to approve)."""
 import json
-from . import tasks, store, purchasing, ceo, inventory as inv, documents as docs
+import tasks, store, purchasing, ceo, inventory as inv, documents as docs
 
 TOOLS = [
     dict(name="list_tasks", agent="tasks", permission="read", fn=tasks.list_tasks, description="List open or done tasks"),

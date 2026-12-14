@@ -1,7 +1,7 @@
 """Notifications and escalation. Notifications are stored (and shown on CEO Home); nothing is sent outside yet."""
 import datetime as dt
 import pandas as pd
-from . import store, tasks
+import store, tasks
 
 
 def init():

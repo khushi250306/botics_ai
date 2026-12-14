@@ -2,7 +2,7 @@
 Uses the shared database; other agents' data is read through their own modules."""
 import re, datetime as dt
 import pandas as pd
-from . import store, tasks, purchasing
+import store, tasks, purchasing
 
 STARTER_COMPLIANCE = [
     ("ROC / MCA filings", "Ministry of Corporate Affairs"), ("GST returns and reconciliation", "GST authorities"),

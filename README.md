@@ -1,8 +1,10 @@
+# FLAT VERSION: all files sit in one folder (easy to upload to GitHub). Main file: app.py
+
 # Botics AI Procurement Assistant (demo)
 
 ## Run
     pip install -r requirements.txt
-    streamlit run app/app.py
+    streamlit run app.py
 
 ## Optional AI (email drafting + reading pasted quotes)
 Windows PowerShell:

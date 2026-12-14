@@ -2,7 +2,7 @@
 Order -> approval -> goods received (stock added) -> invoice matched against PO and goods received."""
 import datetime as dt
 import pandas as pd
-from . import store, tasks
+import store, tasks
 
 # Proposed approval limits from the blueprint (purchase value ex-GST). Configurable.
 LIMITS = [(2000, "Department head"), (10000, "Operations manager"), (50000, "Director"), (float("inf"), "Managing Director")]

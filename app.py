@@ -1,10 +1,10 @@
 import sys, os, datetime
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 import streamlit as st
-from logic import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant
+import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant
 
-DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DATA = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(DATA, "approvals_log.csv")
 COMPANY_GSTIN = os.getenv("COMPANY_GSTIN", "27AALCM6265F1Z6")
 

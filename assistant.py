@@ -3,7 +3,7 @@ The model can look things up and prepare work, but it can NEVER approve a purcha
 Tools that change stock or calendars are queued for a human to approve. Everything is written to the audit log."""
 import os, json, datetime as dt
 import pandas as pd
-from . import store, tasks, purchasing, ceo, ai
+import store, tasks, purchasing, ceo, ai
 
 
 def init():

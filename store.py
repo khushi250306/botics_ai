@@ -4,7 +4,7 @@ import os, re, sqlite3, difflib, datetime as dt
 from contextlib import contextmanager
 import pandas as pd
 
-DB = os.getenv("BOTICS_DB", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "botics.db"))
+DB = os.getenv("BOTICS_DB", os.path.join(os.path.dirname(os.path.abspath(__file__)), "botics.db"))
 
 
 @contextmanager
