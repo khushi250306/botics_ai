@@ -49,3 +49,8 @@ Nothing is emailed or sent to WhatsApp yet.
 - Anywhere on the internet: use a company server (Dockerfile included, ask IT) or a temporary tunnel tool approved by IT. Always set BOTICS_PASSWORD.
 - Before sharing outside the office, delete data/botics.db so the copy holds no real invoices, and do not put real data in a public repository.
 - The password screen is a basic shared password, not full user accounts.
+
+## Tasks, workload, reports (added later)
+Tab 8: tasks can wait for other tasks (a blocked task cannot be completed until its prerequisites are done) and carry an hours estimate.
+CEO Home shows "Do this next" (the most urgent unblocked task). Tab 13: weekly management report (downloadable), workload per person, renewals and subscriptions.
+Scheduler: `python scheduler.py --once weekly` writes the weekly report; while running it does so every Friday at BOTICS_WEEKLY (default 17:00).

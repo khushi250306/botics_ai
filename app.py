@@ -2,7 +2,7 @@ import sys, os, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 import streamlit as st
-import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant
+import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant, reports
 
 DATA = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(DATA, "approvals_log.csv")
@@ -35,11 +35,12 @@ notify.init()
 assistant.init()
 ceo.compliance_sync()
 ceo.payments_sync()
+ceo.renewals_sync()
 notify.escalate_overdue()
 _b = tasks.briefing()
 st.caption(f"To-do: {len(_b['overdue'])} overdue, {len(_b['today'])} due today, {_b['open']} open (see tab 8)")
 components, bom, suppliers = inv.load_data(DATA)
-tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12 = st.tabs(["CEO Home", "1. Inventory & BOM", "2. Production check", "3. RFQ draft", "4. Quotes & approval", "5. Invoices", "6. PCB BOMs", "7. Stock & prices", "8. To-do & calendar", "9. Purchase orders", "10. Projects", "11. Meetings & decisions", "12. Compliance & payments"])
+tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13 = st.tabs(["CEO Home", "1. Inventory & BOM", "2. Production check", "3. RFQ draft", "4. Quotes & approval", "5. Invoices", "6. PCB BOMs", "7. Stock & prices", "8. To-do & calendar", "9. Purchase orders", "10. Projects", "11. Meetings & decisions", "12. Compliance & payments", "13. Reports, workload & renewals"])
 
 with tab1:
     st.subheader("Components and stock")
@@ -48,7 +49,7 @@ with tab1:
     st.dataframe(bom, width="stretch")
     st.subheader("Suppliers")
     st.dataframe(suppliers, width="stretch")
-    st.info("Edit the CSV files in the data/ folder to use your own data.")
+    st.info("Edit the CSV files next to app.py to use your own data.")
 
 with tab2:
     products = bom[["product_id", "product_name"]].drop_duplicates().set_index("product_id")
@@ -290,15 +291,36 @@ with tab8:
         st.info("No open tasks. Upload an invoice or BOM and the agents will raise tasks.")
     else:
         today = str(datetime.date.today())
-        view = tdf[["id", "title", "due", "priority", "owner", "source"]].copy()
+        view = tdf[["id", "title", "due", "priority", "owner", "est_hours", "blocked_by", "source"]].copy()
         view.insert(0, "Done", False)
         view.insert(3, "When", ["Overdue" if (d and d < today) else ("Today" if d == today else "") for d in view["due"]])
-        ed_t = st.data_editor(view, disabled=[c for c in view.columns if c != "Done"], hide_index=True, width="stretch", key="todo")
+        ed_t = st.data_editor(view, disabled=[c for c in view.columns if c not in ("Done", "est_hours")], hide_index=True, width="stretch", key="todo",
+                              column_config={"est_hours": st.column_config.NumberColumn("Hours", min_value=0.0, step=0.5), "blocked_by": "Waiting for"})
+        chg = [(r.id, r.est_hours) for r, o in zip(ed_t.itertuples(), view.itertuples())
+               if not (pd.isna(r.est_hours) and pd.isna(o.est_hours)) and r.est_hours != o.est_hours]
+        for tid, h in chg:
+            tasks.set_hours(tid, h)
+        blocked_ids = set(view.loc[view["blocked_by"] != "", "id"])
         done_ids = ed_t.loc[ed_t["Done"], "id"].tolist()
-        if done_ids:
-            for i in done_ids:
-                tasks.complete_task(i)
+        ok_ids = [i for i in done_ids if i not in blocked_ids]
+        if len(ok_ids) < len(done_ids):
+            st.warning("Some ticked tasks are waiting for other tasks to finish first, so they were not completed.")
+        for i in ok_ids:
+            tasks.complete_task(i)
+        if ok_ids or chg:
             st.rerun()
+        if len(tdf) > 1:
+            with st.expander("Make a task wait for another task"):
+                opts = {int(i): f"#{i} {t[:50]}" for i, t in zip(tdf["id"], tdf["title"])}
+                c1, c2 = st.columns(2)
+                dep_a = c1.selectbox("This task", list(opts), format_func=opts.get, key="dep_a")
+                dep_b = c2.selectbox("cannot finish until this one is done", list(opts), format_func=opts.get, index=1, key="dep_b")
+                if st.button("Add dependency", key="dep_add"):
+                    try:
+                        tasks.add_dependency(dep_a, dep_b)
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
     st.subheader("Appointments")
     with st.form("new_event", clear_on_submit=True):
         e1, e2, e3, e4, e5 = st.columns([4, 2, 2, 2, 3])
@@ -577,3 +599,34 @@ with tab12:
             except ValueError as e:
                 st.error(str(e))
     st.caption("Payments need approval in the CEO Home approval centre. This demo never moves money; changes to bank details must be verified independently.")
+
+with tab13:
+    st.subheader("Weekly management report")
+    rep = reports.weekly_report()
+    st.markdown(rep)
+    st.download_button("Download report (.md)", rep, f"weekly_report_{datetime.date.today()}.md", key="rep_dl")
+    st.caption("A copy is also written every Friday by the scheduler (see README).")
+    st.subheader("Workload")
+    cap = st.number_input("Weekly capacity per person (hours)", 5.0, 80.0, 40.0, step=5.0, key="cap")
+    st.dataframe(tasks.workload(capacity=cap), width="stretch")
+    st.caption("Counts overdue tasks and tasks due in the next 7 days. Set hours per task in tab 8. This shows how much is planned, not how well anyone performs.")
+    st.subheader("Renewals and subscriptions")
+    c1, c2, c3, c4, c5 = st.columns([4, 2, 2, 2, 2])
+    rn, rc = c1.text_input("What is being renewed", key="ren_name"), c2.selectbox("Type", ["Domain", "Hosting", "Software", "Insurance", "Lease", "Licence", "Contract", "Other"], key="ren_cat")
+    ra, rd = c3.number_input("Amount (₹)", 0.0, step=500.0, key="ren_amt"), c4.date_input("Due date", datetime.date.today() + datetime.timedelta(days=30), key="ren_due")
+    ro = c5.text_input("Owner", key="ren_owner")
+    if st.button("Add renewal", key="ren_add"):
+        try:
+            ceo.add_renewal(rn, rc, ra, rd, ro)
+            st.rerun()
+        except ValueError as e:
+            st.error(str(e))
+    rdf = ceo.renewals_df()
+    st.dataframe(rdf, width="stretch")
+    if len(rdf):
+        c1, c2, c3 = st.columns([4, 2, 2])
+        rsel = c1.selectbox("Mark as renewed", rdf["id"], format_func=lambda i: rdf.set_index("id").loc[i, "name"], key="ren_sel")
+        rnew = c2.date_input("Next due date", datetime.date.today() + datetime.timedelta(days=365), key="ren_new")
+        if c3.button("Renewed", key="ren_done"):
+            ceo.renew(rsel, rnew)
+            st.rerun()

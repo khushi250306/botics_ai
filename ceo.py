@@ -30,6 +30,8 @@ def init():
         CREATE TABLE IF NOT EXISTS compliance(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, authority TEXT DEFAULT '', frequency TEXT DEFAULT '',
             applicability TEXT DEFAULT 'under review', due TEXT, owner TEXT DEFAULT '', agency TEXT DEFAULT '', verified_by TEXT DEFAULT '',
             status TEXT DEFAULT 'open', ack_no TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS renewals(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, category TEXT DEFAULT '', amount REAL DEFAULT 0,
+            due TEXT, owner TEXT DEFAULT '', status TEXT DEFAULT 'active');
         CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY AUTOINCREMENT, payee TEXT, category TEXT, amount REAL, due TEXT, project TEXT DEFAULT '',
             status TEXT DEFAULT 'pending_approval', approved_by TEXT DEFAULT '', paid_ref TEXT DEFAULT '', note TEXT DEFAULT '', created TEXT);""")
 
@@ -302,6 +304,51 @@ def payments_sync(today=None):
             tasks.add_task(f"OVERDUE: pay ₹{r.amount:,.0f} to {r.payee} (was due {due:%d %b})", today, "high", source="payments", source_ref=f"due:{r.id}")
 
 
+# ---------- renewals and subscriptions ----------
+def add_renewal(name, category, amount, due, owner=""):
+    if not name.strip():
+        raise ValueError("Enter what is being renewed.")
+    with store._db() as c:
+        return c.execute("INSERT INTO renewals(name,category,amount,due,owner) VALUES(?,?,?,?,?)", (name.strip(), category, float(amount or 0), str(due), owner)).lastrowid
+
+
+def renewals_df():
+    return _df("SELECT id, name, category, amount, due, owner, status FROM renewals WHERE status='active' ORDER BY due",
+               ["id", "name", "category", "amount", "due", "owner", "status"])
+
+
+def upcoming_renewals(days=30):
+    d = renewals_df()
+    d["days_left"] = [(dt.date.fromisoformat(x) - _today()).days for x in d["due"]]
+    return d[d["days_left"] <= days].reset_index(drop=True)
+
+
+def renewals_sync(today=None):
+    """Reminders 30 and 7 days before each renewal date; a critical task once it is overdue."""
+    today = today or _today()
+    for r in renewals_df().itertuples():
+        due, amt = dt.date.fromisoformat(r.due), f" (₹{r.amount:,.0f})" if r.amount else ""
+        for n in (30, 7):
+            if due - dt.timedelta(days=n) >= today:
+                tasks.add_task(f"Renew {r.name}{amt}: due {due:%d %b %Y}", due - dt.timedelta(days=n), "medium" if n == 30 else "high", r.owner,
+                               source="renewal", source_ref=f"ren:{r.id}:{n}:{r.due}")
+        if today <= due < today + dt.timedelta(days=7):  # both normal reminder dates already passed
+            tasks.add_task(f"Renew {r.name}{amt}: due in {(due - today).days} day(s), on {due:%d %b %Y}", today, "high", r.owner,
+                           source="renewal", source_ref=f"ren-soon:{r.id}:{r.due}")
+        if due < today:
+            tasks.add_task(f"OVERDUE renewal: {r.name} was due {due:%d %b %Y}", today, "high", r.owner, source="renewal", source_ref=f"ren-over:{r.id}:{r.due}")
+
+
+def renew(rid, new_due):
+    with store._db() as c:
+        r = c.execute("SELECT due FROM renewals WHERE id=?", (int(rid),)).fetchone()
+        if not r:
+            raise ValueError("Renewal not found.")
+        c.execute("UPDATE renewals SET due=? WHERE id=?", (str(new_due), int(rid)))
+    for ref in [f"ren:{rid}:30:{r[0]}", f"ren:{rid}:7:{r[0]}", f"ren-soon:{rid}:{r[0]}", f"ren-over:{rid}:{r[0]}"]:
+        tasks.complete_by_ref("renewal", ref)
+
+
 # ---------- approval centre ----------
 def pending_approvals():
     rows = [{"kind": "Purchase order", "ref": r.po_no, "title": r.vendor, "amount": r.total, "dept": "Purchase", "approver": r.approver_role}
@@ -337,6 +384,11 @@ def executive_briefing():
     bad = pf[pf.status.isin(["Delayed", "At risk"])]
     if len(bad):
         att.append("Projects needing attention: " + ", ".join(f"{r.name} ({r.status})" for r in bad.itertuples()))
+    ren = upcoming_renewals(30)
+    if len(ren):
+        att.append(f"{len(ren)} renewal(s) due within 30 days: " + ", ".join(ren["name"].head(3)))
+    if len(t["blocked"]):
+        att.append(f"{len(t['blocked'])} task(s) are blocked by unfinished work")
     if len(t["overdue"]):
         att.append(f"{len(t['overdue'])} overdue task(s)")
     return {"tasks": t, "approvals": ap, "payments": ps, "compliance": cu, "portfolio": pf, "attention": att}
@@ -346,6 +398,9 @@ def briefing_markdown(eb):
     t, ps = eb["tasks"], eb["payments"]
     L = ["**Needs your attention**"] + ([f"- {a}" for a in eb["attention"]] or ["- Nothing urgent right now."])
     L += ["", "**Recommended priorities**"] + [f"{i}. {a}" for i, a in enumerate(eb["attention"][:3], 1)]
+    nx = tasks.next_action()
+    if nx is not None:
+        L += ["", f"**Do this next:** {nx['title']}" + (f" (due {nx['due']})" if nx["due"] else "")]
     if len(t["today"]):
         L += ["", "**Due today**"] + [f"- {r.title}" for r in t["today"].itertuples()]
     if len(t["events"]):

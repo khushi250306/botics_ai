@@ -3,7 +3,7 @@ The model can look things up and prepare work, but it can NEVER approve a purcha
 Tools that change stock or calendars are queued for a human to approve. Everything is written to the audit log."""
 import os, json, datetime as dt
 import pandas as pd
-import store, tasks, purchasing, ceo, ai
+import store, tasks, purchasing, ceo, ai, reports
 
 
 def init():
@@ -69,6 +69,13 @@ TOOLS = {t["name"]: t for t in [
     dict(name="list_decisions", perm="read", desc="Recent recorded decisions", schema=S(limit=num_("max rows")), fn=lambda limit=8: ceo.decisions().head(int(limit))),
     dict(name="record_decision", perm="auto", desc="Record a decision in the decision register", schema=S(decision=str_("decision", True), context=str_("why"), owner=str_("owner"), review_date=str_("review date")),
          fn=lambda decision, context="", owner="", review_date=None: {"decision_id": ceo.add_decision(decision, context, owner, _date(review_date))}),
+    dict(name="get_weekly_report", perm="read", desc="The weekly management report (markdown)", schema=S(), fn=reports.weekly_report),
+    dict(name="get_workload", perm="read", desc="Per-person workload: overdue and next-7-day tasks against weekly capacity", schema=S(), fn=tasks.workload),
+    dict(name="next_action", perm="read", desc="The most urgent task that is not blocked", schema=S(),
+         fn=lambda: (lambda r: None if r is None else {"id": int(r["id"]), "title": r["title"], "due": r["due"], "owner": r["owner"]})(tasks.next_action())),
+    dict(name="add_task_dependency", perm="auto", desc="Make one task wait for another to finish", schema=S(task_id=num_("task that must wait", True), depends_on_id=num_("task it waits for", True)),
+         fn=lambda task_id, depends_on_id: tasks.add_dependency(task_id, depends_on_id) or {"ok": True}),
+    dict(name="list_renewals", perm="read", desc="Subscriptions and renewals due within N days", schema=S(days=num_("days ahead")), fn=lambda days=60: ceo.upcoming_renewals(int(days))),
     dict(name="adjust_stock", perm="approval", desc="Change stock by +/- qty (needs human approval)", schema=S(item=str_("stock item", True), qty=num_("+/- quantity", True), note=str_("reason")),
          fn=lambda item, qty, note="assistant request": store.adjust(item, qty, note) or {"adjusted": item}),
 ]}
