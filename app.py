@@ -2,7 +2,7 @@ import sys, os, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pandas as pd
 import streamlit as st
-import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant, reports
+import inventory as inv, ai, documents as docs_, pcb_bom as pcb, store, tasks, purchasing, ceo, notify, assistant, reports, delegation
 
 DATA = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(DATA, "approvals_log.csv")
@@ -29,6 +29,7 @@ st.caption("Sample data only. Calculations are plain Python; AI is used only for
 
 store.init()
 tasks.init()
+delegation.init()
 purchasing.init()
 ceo.init()
 notify.init()
@@ -37,10 +38,11 @@ ceo.compliance_sync()
 ceo.payments_sync()
 ceo.renewals_sync()
 notify.escalate_overdue()
+delegation.followups()
 _b = tasks.briefing()
 st.caption(f"To-do: {len(_b['overdue'])} overdue, {len(_b['today'])} due today, {_b['open']} open (see tab 8)")
 components, bom, suppliers = inv.load_data(DATA)
-tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13 = st.tabs(["CEO Home", "1. Inventory & BOM", "2. Production check", "3. RFQ draft", "4. Quotes & approval", "5. Invoices", "6. PCB BOMs", "7. Stock & prices", "8. To-do & calendar", "9. Purchase orders", "10. Projects", "11. Meetings & decisions", "12. Compliance & payments", "13. Reports, workload & renewals"])
+tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11, tab12, tab13, tab14 = st.tabs(["CEO Home", "1. Inventory & BOM", "2. Production check", "3. RFQ draft", "4. Quotes & approval", "5. Invoices", "6. PCB BOMs", "7. Stock & prices", "8. To-do & calendar", "9. Purchase orders", "10. Projects", "11. Meetings & decisions", "12. Compliance & payments", "13. Reports, workload & renewals", "14. Team tasks"])
 
 with tab1:
     st.subheader("Components and stock")
@@ -291,7 +293,7 @@ with tab8:
         st.info("No open tasks. Upload an invoice or BOM and the agents will raise tasks.")
     else:
         today = str(datetime.date.today())
-        view = tdf[["id", "title", "due", "priority", "owner", "est_hours", "blocked_by", "source"]].copy()
+        view = tdf[["id", "title", "due", "priority", "owner", "est_hours", "blocked_by", "stage", "source"]].copy()
         view.insert(0, "Done", False)
         view.insert(3, "When", ["Overdue" if (d and d < today) else ("Today" if d == today else "") for d in view["due"]])
         ed_t = st.data_editor(view, disabled=[c for c in view.columns if c not in ("Done", "est_hours")], hide_index=True, width="stretch", key="todo",
@@ -302,9 +304,10 @@ with tab8:
             tasks.set_hours(tid, h)
         blocked_ids = set(view.loc[view["blocked_by"] != "", "id"])
         done_ids = ed_t.loc[ed_t["Done"], "id"].tolist()
-        ok_ids = [i for i in done_ids if i not in blocked_ids]
+        deleg_ids = set(view.loc[view["stage"] != "new", "id"])
+        ok_ids = [i for i in done_ids if i not in blocked_ids and i not in deleg_ids]
         if len(ok_ids) < len(done_ids):
-            st.warning("Some ticked tasks are waiting for other tasks to finish first, so they were not completed.")
+            st.warning("Some ticked tasks are waiting for other tasks, or are delegated (they are closed by their reviewer in tab 14), so they were not completed.")
         for i in ok_ids:
             tasks.complete_task(i)
         if ok_ids or chg:
@@ -440,7 +443,7 @@ with tab0:
     for r in ap.itertuples():
         c1, c2, c3, c4 = st.columns([6, 2, 1, 1])
         c1.markdown(f"**{r.kind}** · {r.title}  \n{r.ref} · {r.dept} · needs **{r.approver}**")
-        c2.markdown(f"₹{r.amount:,.0f}")
+        c2.markdown(f"₹{r.amount:,.0f}" if r.kind != "Task review" else "")
         for label, ok, col in (("Approve", True, c3), ("Reject", False, c4)):
             if col.button(label, key=f"ap_{label}_{r.kind}_{r.ref}"):
                 try:
@@ -630,3 +633,92 @@ with tab13:
         if c3.button("Renewed", key="ren_done"):
             ceo.renew(rsel, rnew)
             st.rerun()
+
+with tab14:
+    st.subheader("Team tasks")
+    st.caption("Assign work, follow acknowledgement and progress, and review what is delivered. A task is closed only when its reviewer approves it. "
+               "There are no individual logins yet, so type your own name; it must match the assignee or reviewer.")
+    if "flash" in st.session_state:
+        msg, warn = st.session_state.pop("flash")
+        st.success(msg)
+        if warn:
+            st.warning(warn)
+    dl, cnt = delegation.delegated(), delegation.stage_counts()
+    m = st.columns(6)
+    for col, (k, lab) in zip(m, [("assigned", "Assigned"), ("acknowledged", "Acknowledged"), ("in_progress", "In progress"), ("submitted", "Waiting for review"),
+                                  ("reopened", "Reopened"), ("on_hold", "On hold")]):
+        col.metric(lab, cnt[k])
+    with st.expander("Assign a new task", expanded=dl.empty):
+        c1, c2, c3 = st.columns([4, 2, 2])
+        a_t, a_who, a_by = c1.text_input("Task", key="dt_title"), c2.text_input("Assign to", key="dt_who"), c3.text_input("Assigned by", key="dt_by")
+        c1, c2, c3, c4 = st.columns(4)
+        a_rev, a_due = c1.text_input("Reviewer (defaults to assigned by)", key="dt_rev"), c2.date_input("Due", value=None, key="dt_due")
+        a_hrs, a_pr = c3.number_input("Estimated hours", 0.0, step=0.5, key="dt_hrs"), c4.selectbox("Priority", ["high", "medium", "low"], index=1, key="dt_pr")
+        a_acc = st.text_area("What must be delivered (acceptance criteria)", key="dt_acc", height=70)
+        if st.button("Assign task", key="dt_assign"):
+            try:
+                tid, warn = delegation.create_and_assign(a_t, a_who, a_by, a_due, a_rev, a_hrs or None, a_acc, a_pr)
+                st.session_state["flash"] = (f"Task #{tid} assigned to {a_who.strip()}. They must acknowledge it.", warn)
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+    if dl.empty:
+        st.info("No delegated tasks yet.")
+    else:
+        show = dl[["id", "title", "owner", "reviewer", "stage", "due", "progress", "est_hours", "actual_hours"]].copy()
+        show["stage"] = show["stage"].map(delegation.LABEL)
+        st.dataframe(show, hide_index=True, width="stretch")
+        sel = st.selectbox("Open a task", dl["id"], format_func=lambda i: f"#{i} {dl.set_index('id').loc[i, 'title'][:60]} ({delegation.LABEL[dl.set_index('id').loc[i, 'stage']]})", key="dt_sel")
+        row = dl.set_index("id").loc[sel]
+        st.markdown(f"**{row['title']}**  \nAssigned to **{row['owner']}**, reviewer **{row['reviewer']}**, stage **{delegation.LABEL[row['stage']]}**"
+                    + (f"  \nDeliver: {row['acceptance']}" if row["acceptance"] else ""))
+        actor = st.text_input("Acting as (your name)", key="dt_actor")
+
+        def act(fn, msg, *args):
+            try:
+                fn(*args)
+                st.session_state["flash"] = (msg, "")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+        stg = row["stage"]
+        if stg == "assigned":
+            if st.button("Acknowledge", key="dt_ack"):
+                act(delegation.acknowledge, "Acknowledged.", sel, actor)
+        if stg in delegation.WORKING:
+            c1, c2, c3 = st.columns([1, 1, 4])
+            pr = c1.number_input("Progress %", 0, 100, int(row["progress"]), key="dt_prog")
+            hr = c2.number_input("Hours spent", 0.0, step=0.5, key="dt_hours")
+            nt = c3.text_input("Note", key="dt_note")
+            if st.button("Update progress", key="dt_upd"):
+                act(delegation.update_progress, "Progress updated.", sel, actor, pr, nt, hr)
+            dv = st.text_input("Deliverable (file name, link or description)", key="dt_deliv")
+            if st.button("Submit for review", key="dt_submit"):
+                act(delegation.submit, "Submitted. The reviewer has been notified.", sel, actor, dv)
+        if stg == "submitted":
+            rn = st.text_input("Review note (required to reopen)", key="dt_rnote")
+            b1, b2, _ = st.columns([1, 1, 4])
+            if b1.button("Approve and close", key="dt_approve"):
+                act(delegation.review, "Approved and closed.", sel, actor, True, rn)
+            if b2.button("Reopen", key="dt_reopen"):
+                act(delegation.review, "Reopened with your note.", sel, actor, False, rn)
+        with st.expander("Hold, resume, reassign, cancel or comment"):
+            why = st.text_input("Reason or comment", key="dt_why")
+            b = st.columns(5)
+            if stg == "on_hold":
+                if b[0].button("Resume", key="dt_resume"):
+                    act(delegation.resume, "Resumed.", sel, actor)
+            elif b[0].button("Put on hold", key="dt_hold"):
+                act(delegation.hold, "Put on hold.", sel, actor, why)
+            newp = b[1].text_input("Reassign to", key="dt_newp", label_visibility="collapsed", placeholder="Reassign to…")
+            if b[2].button("Reassign", key="dt_reassign"):
+                act(delegation.reassign, "Reassigned; the new person must acknowledge.", sel, newp, actor, why)
+            if b[3].button("Cancel task", key="dt_cancel"):
+                act(delegation.cancel, "Cancelled.", sel, actor, why)
+            if b[4].button("Add comment", key="dt_comment"):
+                act(delegation.comment, "Comment added.", sel, actor, why)
+        st.markdown("**History**")
+        st.dataframe(delegation.history(sel), hide_index=True, width="stretch")
+    st.subheader("Delegated work by employee")
+    st.dataframe(delegation.employee_report(), hide_index=True, width="stretch")
+    st.caption("This shows how work is flowing, not a rating of anyone's performance.")

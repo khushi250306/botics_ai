@@ -54,3 +54,8 @@ Nothing is emailed or sent to WhatsApp yet.
 Tab 8: tasks can wait for other tasks (a blocked task cannot be completed until its prerequisites are done) and carry an hours estimate.
 CEO Home shows "Do this next" (the most urgent unblocked task). Tab 13: weekly management report (downloadable), workload per person, renewals and subscriptions.
 Scheduler: `python scheduler.py --once weekly` writes the weekly report; while running it does so every Friday at BOTICS_WEEKLY (default 17:00).
+
+## Team tasks (tab 14)
+Assign a task to an employee with a reviewer and a deliverable. The employee acknowledges, updates progress, then submits with a deliverable.
+Only the reviewer can approve (task closes) or reopen it (a note is required). Submitted tasks also appear in the CEO Home approval centre.
+Follow-ups: unacknowledged after 1 day, unreviewed after 2 days, no progress news for 3 days (scheduler or app start). Every step is kept in the task history.

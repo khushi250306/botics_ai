@@ -3,7 +3,7 @@ The model can look things up and prepare work, but it can NEVER approve a purcha
 Tools that change stock or calendars are queued for a human to approve. Everything is written to the audit log."""
 import os, json, datetime as dt
 import pandas as pd
-import store, tasks, purchasing, ceo, ai, reports
+import store, tasks, purchasing, ceo, ai, reports, delegation
 
 
 def init():
@@ -76,6 +76,12 @@ TOOLS = {t["name"]: t for t in [
     dict(name="add_task_dependency", perm="auto", desc="Make one task wait for another to finish", schema=S(task_id=num_("task that must wait", True), depends_on_id=num_("task it waits for", True)),
          fn=lambda task_id, depends_on_id: tasks.add_dependency(task_id, depends_on_id) or {"ok": True}),
     dict(name="list_renewals", perm="read", desc="Subscriptions and renewals due within N days", schema=S(days=num_("days ahead")), fn=lambda days=60: ceo.upcoming_renewals(int(days))),
+    dict(name="assign_task", perm="auto", desc="Create a task and assign it to an employee; a reviewer must approve it when done. Returns any workload warning",
+         schema=S(title=str_("task", True), assignee=str_("employee name", True), due=str_("due date"), est_hours=num_("estimated hours"), reviewer=str_("reviewer, defaults to CEO"), acceptance=str_("what must be delivered")),
+         fn=lambda title, assignee, due=None, est_hours=None, reviewer="", acceptance="": (lambda r: {"task_id": r[0], "workload_warning": r[1]})(
+             delegation.create_and_assign(title, assignee, "CEO", _date(due), reviewer or "CEO", est_hours, acceptance))),
+    dict(name="list_delegated_tasks", perm="read", desc="Tasks assigned to employees with their stage and progress", schema=S(), fn=lambda: delegation.delegated()[["id", "title", "owner", "reviewer", "stage", "due", "progress"]]),
+    dict(name="employee_task_report", perm="read", desc="Per-employee delegated work summary (not a performance rating)", schema=S(), fn=delegation.employee_report),
     dict(name="adjust_stock", perm="approval", desc="Change stock by +/- qty (needs human approval)", schema=S(item=str_("stock item", True), qty=num_("+/- quantity", True), note=str_("reason")),
          fn=lambda item, qty, note="assistant request": store.adjust(item, qty, note) or {"adjusted": item}),
 ]}

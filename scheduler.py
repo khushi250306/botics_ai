@@ -4,18 +4,18 @@
 Times: BOTICS_MORNING (default 07:30), BOTICS_EVENING (default 18:30), BOTICS_WEEKLY (Fridays, default 17:00). Output goes to data/briefings/ and the notification list."""
 import os, sys, time, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import store, tasks, purchasing, ceo, notify, assistant, reports
+import store, tasks, purchasing, ceo, notify, assistant, reports, delegation
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "briefings")
 
 
 def _init():
-    store.init(); tasks.init(); purchasing.init(); ceo.init(); notify.init(); assistant.init()
+    store.init(); tasks.init(); delegation.init(); purchasing.init(); ceo.init(); notify.init(); assistant.init()
     os.makedirs(OUT, exist_ok=True)
 
 
 def sync():
-    ceo.compliance_sync(); ceo.payments_sync(); ceo.renewals_sync()
+    ceo.compliance_sync(); ceo.payments_sync(); ceo.renewals_sync(); delegation.followups()
     return notify.escalate_overdue()
 
 

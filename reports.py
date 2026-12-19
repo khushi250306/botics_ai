@@ -1,6 +1,6 @@
 """Weekly management report, built from the shared database (no AI involved, so the numbers are exact)."""
 import datetime as dt
-import store, tasks, purchasing, ceo
+import store, tasks, purchasing, ceo, delegation
 
 
 def weekly_report(today=None, capacity=40.0):
@@ -42,6 +42,9 @@ def weekly_report(today=None, capacity=40.0):
         L += ["", "## Projects"] + [f"- {r.code} {r.name}: {r.status}, {getattr(r, '_9')}% done against {getattr(r, '_10')}% planned" for r in pf.itertuples()]
     if len(eb["approvals"]):
         L += ["", "## Waiting for approval"] + [f"- {r.kind} {r.ref}: {r.title}, ₹{r.amount:,.0f} (needs {r.approver})" for r in eb["approvals"].itertuples()]
+    er = delegation.employee_report()
+    if len(er):
+        L += ["", "## Delegated work"] + [f"- {r.employee}: {r.assigned} assigned, {r.closed} closed, {r.waiting_review} waiting for review, {r.overdue_open} overdue, reopened {r.times_reopened} time(s)" for r in er.itertuples()]
     if len(wl):
         L += ["", f"## Workload (overdue and next 7 days, against {capacity:g} hours a week)"] + [
             f"- {r.owner}: {r.overdue} overdue, {r.due_this_week} due this week, {r.hours_estimated:g} hours estimated ({getattr(r, '_7')}%)"

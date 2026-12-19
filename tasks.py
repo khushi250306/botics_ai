@@ -18,10 +18,12 @@ def init():
             location TEXT DEFAULT '', notes TEXT DEFAULT '');
         CREATE TABLE IF NOT EXISTS task_deps(task_id INTEGER, depends_on INTEGER, PRIMARY KEY(task_id, depends_on));
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, tool TEXT, args TEXT, status TEXT);""")
-        try:
-            c.execute("ALTER TABLE tasks ADD COLUMN est_hours REAL")
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        for col in ("est_hours REAL", "stage TEXT DEFAULT 'new'", "assigned_by TEXT DEFAULT ''", "reviewer TEXT DEFAULT ''",
+                    "progress REAL DEFAULT 0", "acceptance TEXT DEFAULT ''", "actual_hours REAL DEFAULT 0"):
+            try:
+                c.execute(f"ALTER TABLE tasks ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass  # column already exists
 
 
 def _now():
@@ -37,7 +39,7 @@ def add_task(title, due=None, priority="medium", owner="", source="manual", sour
         return cur.lastrowid if cur.rowcount else None
 
 
-COLS = ["id", "title", "due", "priority", "owner", "source", "notes", "status", "est_hours"]
+COLS = ["id", "title", "due", "priority", "owner", "source", "notes", "status", "est_hours", "stage", "progress"]
 
 
 def blocked_map():
@@ -52,7 +54,7 @@ def blocked_map():
 
 def list_tasks(status="open"):
     with store._db() as c:
-        rows = c.execute("SELECT id,title,due,priority,owner,source,notes,status,est_hours FROM tasks WHERE status=?", (status,)).fetchall()
+        rows = c.execute("SELECT id,title,due,priority,owner,source,notes,status,est_hours,stage,progress FROM tasks WHERE status=?", (status,)).fetchall()
     df = pd.DataFrame([dict(r) for r in rows], columns=COLS)
     bm = blocked_map() if status == "open" else {}
     df["blocked_by"] = [", ".join(bm.get(i, [])) for i in df["id"]]
@@ -114,6 +116,9 @@ def workload(today=None, capacity=40.0):
 
 def complete_task(task_id):
     with store._db() as c:
+        st = c.execute("SELECT stage FROM tasks WHERE id=?", (int(task_id),)).fetchone()
+        if st and st[0] not in ("new", None, "closed"):
+            raise ValueError("This task is delegated: it is completed through Submit and Review in the Team tasks tab.")
         c.execute("UPDATE tasks SET status='done', done_ts=? WHERE id=?", (_now(), int(task_id)))
 
 

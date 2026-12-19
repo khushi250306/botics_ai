@@ -2,7 +2,7 @@
 Uses the shared database; other agents' data is read through their own modules."""
 import re, datetime as dt
 import pandas as pd
-import store, tasks, purchasing
+import store, tasks, purchasing, delegation
 
 STARTER_COMPLIANCE = [
     ("ROC / MCA filings", "Ministry of Corporate Affairs"), ("GST returns and reconciliation", "GST authorities"),
@@ -355,12 +355,16 @@ def pending_approvals():
             for r in purchasing.po_table().query("status == 'pending_approval'").itertuples()]
     rows += [{"kind": "Payment", "ref": str(r.id), "title": f"{r.payee} ({r.category})", "amount": r.amount, "dept": "Finance",
               "approver": purchasing.required_approver(r.amount)} for r in payments_df().query("status == 'pending_approval'").itertuples()]
+    rows += [{"kind": "Task review", "ref": str(r.id), "title": f"{r.title} (by {r.owner}) · deliverable: {r.deliverable[:60]}", "amount": 0.0,
+              "dept": "Team", "approver": r.reviewer} for r in delegation.pending_reviews().itertuples()]
     return pd.DataFrame(rows, columns=["kind", "ref", "title", "amount", "dept", "approver"])
 
 
 def decide(kind, ref, approve, by):
     if kind == "Purchase order":
         purchasing.decide_po(ref, approve, by)
+    elif kind == "Task review":
+        delegation.review(int(ref), by, approve, "" if approve else "Returned from the approval centre; see the task comments.")
     else:
         decide_payment(ref, approve, by)
 
@@ -387,6 +391,9 @@ def executive_briefing():
     ren = upcoming_renewals(30)
     if len(ren):
         att.append(f"{len(ren)} renewal(s) due within 30 days: " + ", ".join(ren["name"].head(3)))
+    unack = delegation.stage_counts()["assigned"]
+    if unack:
+        att.append(f"{unack} assigned task(s) not yet acknowledged by the employee")
     if len(t["blocked"]):
         att.append(f"{len(t['blocked'])} task(s) are blocked by unfinished work")
     if len(t["overdue"]):
